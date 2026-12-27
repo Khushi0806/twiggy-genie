@@ -1,0 +1,7 @@
+{
+  "name": "twiggy-genie",
+  "private": true,
+  "packageManager": "pnpm@10.12.1",
+  "scripts": { "dev": "pnpm --parallel --filter @twiggy/web --filter @twiggy/api dev", "build": "pnpm -r build", "typecheck": "pnpm -r typecheck", "db:generate": "pnpm --filter @twiggy/api prisma:generate", "db:push": "pnpm --filter @twiggy/api prisma:push" },
+  "devDependencies": { "typescript": "^5.8.3" }
+}

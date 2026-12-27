@@ -1,0 +1,13 @@
+import { describe, expect, it, vi } from "vitest";
+import { buildApp } from "../src/api.js";
+import { createBearerToken, evalTokenSchema, hashBearerToken } from "../src/services/auth.js";
+import type { PrismaClient } from "@prisma/client";
+const profile={diet:"nonveg",allergens:["peanut"],city:"Pune",budget:500};
+describe("Stage A authentication",()=>{
+ it("validates exact diet/profile contract",()=>{for(const diet of ["veg","jain","eggetarian","nonveg"])expect(evalTokenSchema.safeParse({...profile,diet}).success).toBe(true); expect(evalTokenSchema.safeParse({...profile,extra:1}).success).toBe(false);expect(evalTokenSchema.safeParse({...profile,diet:"non-veg"}).success).toBe(false);});
+ it("generates unguessable-format distinct bearer tokens and hashes them",()=>{const a=createBearerToken(),b=createBearerToken();expect(a).not.toBe(b);expect(a.length).toBeGreaterThan(40);expect(hashBearerToken(a)).not.toBe(a);expect(hashBearerToken(a)).toHaveLength(64);});
+ it("creates user via endpoint and returns token once while storing hash",async()=>{const create=vi.fn().mockResolvedValue({id:"u1"});const app=buildApp({user:{create}} as unknown as PrismaClient);const res=await app.inject({method:"POST",url:"/api/eval/token",payload:profile});expect(res.statusCode).toBe(201);const {token}=res.json<{token:string}>();expect(create).toHaveBeenCalledTimes(1);expect(create.mock.calls[0]![0].data.tokenHash).not.toBe(token);expect(create.mock.calls[0]![0].data.dietary.create.diet).toBe("nonveg");await app.close();});
+ it("returns 400 for invalid endpoint body",async()=>{const app=buildApp({} as PrismaClient);const res=await app.inject({method:"POST",url:"/api/eval/token",payload:{...profile,budget:-1}});expect(res.statusCode).toBe(400);await app.close();});
+ it("returns 401 for missing and invalid bearer tokens",async()=>{const findUnique=vi.fn().mockResolvedValue(null);const app=buildApp({user:{findUnique}} as unknown as PrismaClient);expect((await app.inject({url:"/api/auth-check"})).statusCode).toBe(401);expect((await app.inject({url:"/api/auth-check",headers:{authorization:"Bearer abc"}})).statusCode).toBe(401);await app.close();});
+ it("attaches matched authenticated user",async()=>{const user={id:"u-real",city:"Pune",budget:500,dietary:{diet:"veg",allergens:[]}};const findUnique=vi.fn().mockResolvedValue(user);const app=buildApp({user:{findUnique}} as unknown as PrismaClient);const token=createBearerToken();expect((await app.inject({url:"/api/auth-check",headers:{authorization:`Bearer ${token}`}})).json()).toEqual({userId:"u-real"});expect(findUnique.mock.calls[0]![0].where.tokenHash).toBe(hashBearerToken(token));await app.close();});
+});
