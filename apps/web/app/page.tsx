@@ -16,6 +16,12 @@ const toolLabels: Record<string, string> = { search_restaurants: "Searching the 
 const money = (value: number) => `₹${Number(value ?? 0).toLocaleString("en-IN")}`;
 function unwrap(activity: ToolActivity): any { return activity.result?.structuredContent?.result ?? activity.result?.result ?? null; }
 function readData(response: any): any { return response?.data ?? response; }
+function chatErrorMessage(data: any): string {
+  if (data?.code === "GEMINI_RATE_LIMITED") return "Gemini has reached its request limit. Please wait before trying again.";
+  if (data?.code === "GEMINI_UNAVAILABLE") return "Gemini is temporarily unavailable. Please try again shortly.";
+  if (data?.code === "MCP_UNAVAILABLE") return "Twiggy Genie’s catalog service is temporarily unavailable. Please try again shortly.";
+  return typeof data?.error === "string" ? data.error : "Twiggy Genie couldn’t complete that request.";
+}
 
 export default function Home() {
   const [profile, setProfile] = useState<Profile>({ diet: "veg", allergens: [], city: "Bengaluru", budget: 800 });
@@ -97,7 +103,7 @@ export default function Home() {
     try {
       const response = await fetch("/api/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...(conversationId ? { conversationId } : {}), message }) });
       const data = await response.json(); if (data.conversationId) { setConversationId(data.conversationId); window.sessionStorage.setItem("twiggy-conversation-id", data.conversationId); }
-      if (!response.ok) throw new Error(data.error ?? "Twiggy Genie couldn’t complete that request.");
+      if (!response.ok) throw new Error(chatErrorMessage(data));
       const activity = Array.isArray(data.activity) ? data.activity : []; applyActivity(activity);
       setMessages(current => [...current, { role: "assistant", text: data.message ?? "I’m here to help.", activity }]);
     } catch (e) { const text = e instanceof Error ? e.message : "Twiggy Genie couldn’t complete that request."; setError(text); setMessages(current => [...current, { role: "assistant", text }]); }

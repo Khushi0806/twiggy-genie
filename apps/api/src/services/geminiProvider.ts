@@ -28,10 +28,10 @@ function getProviderFailure(error: unknown): { statusCode?: number; message: str
   return { statusCode: Number.isFinite(parsedStatus) && parsedStatus ? parsedStatus : undefined, message: nested?.message ?? message, retryAfterMs: Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : undefined };
 }
 
-function isTransientFailure(statusCode: number | undefined, message: string, retryAfterMs: number | undefined): boolean {
+function isTransientFailure(statusCode: number | undefined): boolean {
   if (statusCode === 503) return true;
-  if (statusCode !== 429 || retryAfterMs === undefined || retryAfterMs > 2_000) return false;
-  return !/(daily|requests\s+per\s+day|quota\s+exceeded|per.day\s+limit)/i.test(message);
+  // Do not retry 429s. A retry consumes another request and can worsen RPM/quota exhaustion.
+  return false;
 }
 
 export class GeminiProvider {
@@ -55,17 +55,19 @@ export class GeminiProvider {
     for (let attempt = 0; ; attempt++) {
       try {
         const response = await this.client.generateContent({ ...request, model: this.model });
-        if (!response || (!response.text && !response.functionCalls?.length && !response.candidates?.length)) {
+        // Candidate parts are the authoritative structured response. In particular, do not read
+        // the SDK's `text` convenience getter when functionCall parts are present: that getter
+        // emits a warning and concatenates only the text portions of a mixed response.
+        if (!response || (!response.candidates?.length && !response.functionCalls?.length && !response.text)) {
           throw new GeminiProviderError("Gemini returned an empty or malformed response");
         }
         return response;
       } catch (error) {
         if (error instanceof GeminiProviderError) throw error;
         const failure = getProviderFailure(error);
-        const retryable = isTransientFailure(failure.statusCode, failure.message, failure.retryAfterMs);
+        const retryable = isTransientFailure(failure.statusCode);
         if (retryable && attempt < this.maxRetries) {
-          const delay = failure.statusCode === 429 ? Math.min(1_000, Math.max(100, failure.retryAfterMs ?? 250)) : this.retryDelayMs;
-          await this.wait(delay);
+          await this.wait(this.retryDelayMs);
           continue;
         }
         const temporary = failure.statusCode === 429 || failure.statusCode === 503;

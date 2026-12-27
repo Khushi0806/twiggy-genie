@@ -18,9 +18,10 @@ export function registerAgentRoutes(app: FastifyInstance, service: ConversationS
     catch (error) {
       if (error instanceof ConversationError) return reply.code(error.status).send({ error: error.message });
       if (error instanceof GeminiProviderError) {
-        const temporarilyUnavailable = error.statusCode === 429 || error.statusCode === 503;
-        return reply.code(temporarilyUnavailable ? 503 : 502).send({
-          error: temporarilyUnavailable ? "Gemini is temporarily unavailable" : "Gemini request failed",
+        const rateLimited = error.statusCode === 429;
+        const temporarilyUnavailable = error.statusCode === 503;
+        return reply.code(rateLimited ? 429 : temporarilyUnavailable ? 503 : 502).send({
+          error: rateLimited ? "Gemini request limit reached" : temporarilyUnavailable ? "Gemini is temporarily unavailable" : "Gemini request failed",
           code: error.statusCode === 429 ? "GEMINI_RATE_LIMITED" : error.statusCode === 503 ? "GEMINI_UNAVAILABLE" : "GEMINI_ERROR",
           retryable: error.retryable,
         });
